@@ -1608,6 +1608,41 @@ renderHome();
 // ── Service Worker + Auto-update ──────────────
 const APP_VERSION = '20261204065642';
 
+// ── Foreground / periodic version check (works on iOS & Android PWAs and plain browser tabs) ──
+async function checkForUpdate(){
+  try{
+    const r=await fetch('./version.json?t='+Date.now(),{cache:'no-store'});
+    if(!r.ok)return;
+    const latest=(await r.json()).version;
+    if(!latest||latest===APP_VERSION)return;
+    // Don't wipe half-entered scores; try again at next check
+    const busy=S&&S.ri&&Object.values(S.ri).some(v=>v&&(v.score!==''||v.isWinner||v.isBust||v.isScute));
+    if(busy)return;
+    // Loop guard: only attempt once per target version per session
+    if(sessionStorage.getItem('ver_reload')===latest)return;
+    sessionStorage.setItem('ver_reload',latest);
+    toast('✨ New version available! Updating...');
+    try{
+      if('serviceWorker' in navigator){
+        const regs=await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map(g=>g.unregister()));
+      }
+      if(window.caches){const ks=await caches.keys();await Promise.all(ks.map(k=>caches.delete(k)));}
+    }catch(e){}
+    setTimeout(()=>{location.href=location.pathname+'?v='+latest;},1200);
+  }catch(e){}
+}
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState==='visible'){
+    checkForUpdate();
+    if('serviceWorker' in navigator)navigator.serviceWorker.getRegistration().then(r=>r&&r.update()).catch(()=>{});
+  }
+});
+window.addEventListener('pageshow',e=>{if(e.persisted)checkForUpdate();});
+window.addEventListener('online',checkForUpdate);
+setInterval(checkForUpdate,5*60*1000);
+setTimeout(checkForUpdate,3000);
+
 if ('serviceWorker' in navigator) {
   // updateViaCache:'none' = browser always re-fetches sw.js from network (fixes Android/OnePlus caching)
   navigator.serviceWorker.register('./sw.js', {updateViaCache: 'none', scope: './'})
