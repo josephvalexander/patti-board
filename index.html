@@ -646,7 +646,7 @@ function totals(g){
     for(const p of g.players){
       const e=r.scores[p];
       if(!e)continue;
-      if(e.reentry) t[p]=e.score;   // reset on reentry
+      if(e.reentry||e.join) t[p]=e.score;   // reset on reentry
       else t[p]+=e.score;
     }
   }
@@ -685,6 +685,21 @@ function canReenter(g,p){
   if(!actives.length)return false;
   const nextHighest=g.lowerWins?Math.max(...actives):Math.min(...actives);
   return nextHighest<(cfg.reentryAt||100);
+}
+
+// New player may join mid-game only if every active player is below the reentry limit
+function canAddPlayer(g){
+  if(g.finished||g.players.length>=10)return false;
+  const t=totals(g);
+  const actives=g.players.filter(x=>!isBustedOut(g,x)).map(x=>t[x]);
+  if(!actives.length)return false;
+  const worst=g.lowerWins?Math.max(...actives):Math.min(...actives);
+  return worst<((g.cfg||{}).reentryAt||100);
+}
+function joinScore(g){
+  const t=totals(g);
+  const a=g.players.filter(x=>!isBustedOut(g,x)).map(x=>t[x]);
+  return g.lowerWins?Math.max(...a):Math.min(...a);
 }
 
 // ── Home ──────────────────────────────────────
@@ -909,6 +924,7 @@ function renderEntry(){
       </div>`;
     }
   });
+  if(canAddPlayer(g)) h+=`<button class="btn-reenter" style="margin-top:4px" onclick="openAddPlayer()">➕ Add New Player</button>`;
   document.getElementById('entry-rows').innerHTML=h;
 }
 
@@ -1010,6 +1026,36 @@ function openReentry(p){
     <button class="btn-primary" onclick="confirmReentry()">↩ Confirm Reentry</button>`;
   document.getElementById('reentry-modal').classList.remove('hidden');
 }
+function openAddPlayer(){
+  const g=game();if(!canAddPlayer(g))return;
+  const sc=joinScore(g);const lim=(g.cfg||{}).reentryAt||100;
+  document.getElementById('reentry-modal-body').innerHTML=`
+    <div class="reentry-info">
+      All active players are below the reentry limit (<strong>${lim}</strong>), so a new player can join.<br>
+      They start with the highest active total.
+    </div>
+    <input class="input-text" id="new-player-name" maxlength="20" placeholder="Player name" style="margin-bottom:14px"/>
+    <div style="background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:18px;text-align:center;margin-bottom:16px">
+      <div style="font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:2px;margin-bottom:8px">Starting Score</div>
+      <div style="font-size:40px;font-weight:700;color:var(--orange);font-family:'Playfair Display',serif">${sc}</div>
+    </div>
+    <button class="btn-primary" onclick="confirmAddPlayer()">➕ Add Player</button>`;
+  document.getElementById('reentry-modal').classList.remove('hidden');
+  setTimeout(()=>{const i=document.getElementById('new-player-name');if(i)i.focus();},50);
+}
+function confirmAddPlayer(){
+  const g=game();if(!canAddPlayer(g)){closeReentry();return;}
+  const name=document.getElementById('new-player-name').value.trim();
+  if(!name){toast('Enter a name');return;}
+  if(g.players.some(x=>x.toLowerCase()===name.toLowerCase())){toast('Name already used');return;}
+  const sc=joinScore(g);
+  updateGame({players:[...g.players,name],rounds:[...g.rounds,{id:uid(),scores:{[name]:{score:sc,join:true}},reentryRound:true,joinPlayer:name}]});
+  initRI(game());
+  document.getElementById('round-badge').textContent=`Round ${game().rounds.length+1}`;
+  closeReentry();
+  toast(`${name} joined at ${sc} points`);
+  renderEntry();
+}
 function closeReentry(){document.getElementById('reentry-modal').classList.add('hidden');S.reentryTarget=null;S.reentryScore=null;}
 function closeReentryOutside(e){if(e.target===document.getElementById('reentry-modal'))closeReentry();}
 function confirmReentry(){
@@ -1028,8 +1074,11 @@ function confirmReentry(){
 // ── Undo / Finish ─────────────────────────────
 function undoRound(){
   if(!confirm('Remove the last round?'))return;
-  const nr=game().rounds.slice(0,-1);
-  updateGame({rounds:nr});initRI(game());
+  const gg=game();const last=gg.rounds[gg.rounds.length-1];
+  const nr=gg.rounds.slice(0,-1);
+  const patch={rounds:nr};
+  if(last&&last.joinPlayer)patch.players=gg.players.filter(x=>x!==last.joinPlayer);
+  updateGame(patch);initRI(game());
   document.getElementById('round-badge').textContent=`Round ${nr.length+1}`;
   renderEntry();toast('Last round removed');
 }
@@ -1080,7 +1129,7 @@ function renderScores(){
         <td class="cr" style="font-size:11px">↩</td>
         ${g.players.map(p=>{
           const e=rnd.scores[p];
-          return e&&e.reentry?`<td class="cr">↩${e.score}</td>`:`<td style="color:var(--muted)">—</td>`;
+          return e&&(e.reentry||e.join)?`<td class="cr">${e.join?'➕':'↩'}${e.score}</td>`:`<td style="color:var(--muted)">—</td>`;
         }).join('')}
       </tr>`;
     } else {
