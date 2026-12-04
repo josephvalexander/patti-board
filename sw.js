@@ -1,6 +1,6 @@
 // sw.js — Service Worker for കട്ടനും റമ്മിയും
-const CACHE = 'pattiboard-20260827050754';
-const VERSION = '20260827050754';
+const CACHE = 'pattiboard-20261204065642';
+const VERSION = '20261204065642';
 
 const STATIC = [
   './manifest.json',
